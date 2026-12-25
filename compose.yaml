@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:18.1
+    environment:
+      POSTGRES_USER: booking
+      POSTGRES_DB: booking
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5436}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "booking", "-d", "booking"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+
+  calendar:
+    build: .
+    command: ["python", "-m", "uvicorn", "stub_calendar.main:app", "--host", "0.0.0.0", "--port", "9000"]
+    ports:
+      - "127.0.0.1:9004:9000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:9000/control/mode', timeout=1).close()"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+asyncpg://booking:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/booking
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      CALENDAR_BASE_URL: ${CALENDAR_BASE_URL:-http://calendar:9000}
+      ALICE_PASSWORD: ${ALICE_PASSWORD:?Set ALICE_PASSWORD in .env}
+      BOB_PASSWORD: ${BOB_PASSWORD:?Set BOB_PASSWORD in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      calendar:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=1).close()"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+
+volumes:
+  postgres_data:
